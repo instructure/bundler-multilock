@@ -1553,6 +1553,24 @@ describe Bundler::Multilock do
     end
   end
 
+  it "syncs a lockfile whose path gem's gemspec dependencies changed" do
+    with_gemfile(<<~RUBY) do
+      gem "test", path: "test"
+
+      lockfile("test/Gemfile.lock", gemfile: "test/Gemfile")
+    RUBY
+      create_local_gem("test", 'spec.add_dependency "concurrent-ruby", "1.2.1"')
+      invoke_bundler("install")
+      expect(File.read("test/Gemfile.lock")).to include("concurrent-ruby (= 1.2.1)")
+
+      create_local_gem("test", 'spec.add_dependency "concurrent-ruby", "1.2.2"')
+      output = invoke_bundler("install")
+
+      expect(output).to include("Syncing to test/Gemfile.lock")
+      expect(File.read("test/Gemfile.lock")).to include("concurrent-ruby (= 1.2.2)")
+    end
+  end
+
   it "does not re-sync lockfiles that have conflicting sub-dependencies" do
     with_gemfile(<<~RUBY) do
       # activesupport 6.0 requires minitest 5
