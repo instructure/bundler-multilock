@@ -1125,10 +1125,18 @@ module Bundler
         if current_lockfile.exist? && install
           Bundler.settings.temporary(frozen: true) do
             # it keeps the same sources as the builder, which now shares with
-            # `definition` above; give it its own copy to avoid stomping on it
+            # `definition` above; give it its own copy to avoid stomping on it.
+            # Building a definition also points each dependency at that
+            # definition's sources, so the dependencies need their own copies too.
+            # Otherwise `definition` is left with dependencies from sources it
+            # doesn't control, and a remote resolution can't reach them.
             builder.instance_variable_set(
               :@sources,
               builder.instance_variable_get(:@sources).dup
+            )
+            builder.instance_variable_set(
+              :@dependencies,
+              builder.instance_variable_get(:@dependencies).map(&:dup)
             )
 
             current_definition = builder.to_definition(current_lockfile, {})
