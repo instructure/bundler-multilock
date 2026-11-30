@@ -74,6 +74,12 @@ module Bundler
             next base_check_failed(source_changes_message(definition, lockfile_path, gemfile_path))
           end
 
+          # a path gem's gemspec changed (like a new dependency version); frozen definitions
+          # reuse the lockfile's resolution, and never notice
+          if definition.instance_variable_get(:@path_changes)
+            next base_check_failed("#{lockfile_path} is out of date, because the gemspecs for path gems changed.")
+          end
+
           begin
             definition.validate_runtime!
             not_installed = @check_installed ? Bundler.ui.silence { definition.missing_specs } : []
