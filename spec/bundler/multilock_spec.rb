@@ -2083,4 +2083,24 @@ describe Bundler::Multilock do
       expect(invoke_bundler("info rspecq")).not_to include("b320303")
     end
   end
+
+  it "syncs a gem whose upper bound is removed by an override" do
+    with_gemfile("") do
+      create_local_gem("capped", 'spec.add_dependency "concurrent-ruby", "< 1.2"')
+      write_gemfile(<<~RUBY)
+        gem "capped", path: "capped"
+        override "concurrent-ruby", version: :ignore_upper
+
+        lockfile "Gemfile.alt.lock" do
+        end
+      RUBY
+      invoke_bundler("install")
+      synced = File.read("Gemfile.alt.lock")
+
+      replace_lockfile_pin("Gemfile.alt.lock", "concurrent-ruby", "1.2.2")
+      invoke_bundler("install")
+
+      expect(File.read("Gemfile.alt.lock")).to eq synced
+    end
+  end
 end

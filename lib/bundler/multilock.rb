@@ -232,12 +232,15 @@ module Bundler
 
                 dependency_changes = false
 
+                requirements, overrides = gemfile_constraints(lockfile_definition)
+                cache.record_overrides(lockfile_name, overrides)
+
                 precedences, unlock_gems = spec_precedences(
                   cache,
                   lockfile_name,
                   parent_lockfile_name,
                   conflicts,
-                  gemfile_requirements: gemfile_requirements(lockfile_definition)
+                  gemfile_requirements: requirements
                 )
 
                 lockfile.sources.map! do |source|
@@ -417,18 +420,28 @@ module Bundler
 
       # @!visibility private
       # @param lockfile_definition [Hash]
-      # @return [Hash<String, Gem::Requirement>] the requirements that the lockfile's Gemfile has for its
-      #   dependencies, which are only in the lockfile itself after it's synced
-      def gemfile_requirements(lockfile_definition)
+      # @return [Array(Hash<String, Gem::Requirement>, Array<Bundler::Override>)] the requirements that the
+      #   lockfile's Gemfile has for its dependencies, which are only in the lockfile itself after it's synced,
+      #   and its overrides
+      def gemfile_constraints(lockfile_definition)
         gemfile = lockfile_definition[:gemfile]
         prepare_block = lockfile_definition[:prepare]
 
         builder = Dsl.new
         builder.eval_gemfile(gemfile, &prepare_block) if prepare_block
         builder.eval_gemfile(gemfile)
-        builder.dependencies.group_by(&:name).transform_values do |dependencies|
-          Gem::Requirement.new(dependencies.flat_map { |dependency| dependency.requirement.as_list })
+        requirements = builder.dependencies.group_by(&:name).to_h do |name, dependencies|
+          requirement = Gem::Requirement.new(dependencies.flat_map { |dependency| dependency.requirement.as_list })
+          [name, overridden_requirement(builder.overrides, name, requirement)]
         end
+        [requirements, builder.overrides]
+      end
+
+      # @!visibility private
+      # @return [Gem::Requirement] +requirement+ for the gem +name+, with any +version:+ override applied
+      def overridden_requirement(overrides, name, requirement)
+        override = Override.find_for(overrides, name, :version)
+        override ? override.apply_to(requirement) : requirement
       end
 
       # @!visibility private
