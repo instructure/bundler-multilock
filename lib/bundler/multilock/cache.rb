@@ -16,6 +16,7 @@ module Bundler
         @base_checks = {}
         @deep_checks = {}
         @dependency_options = {}
+        @overrides = {}
         @base_check_messages = {}
         @deep_check_messages = {}
         @missing_specs = Set.new
@@ -61,6 +62,19 @@ module Bundler
       # @return [Hash<String, Array<Hash>>] see {#record_dependency_options}
       def dependency_options(lockfile_name)
         @dependency_options.fetch(lockfile_name) { {} }
+      end
+
+      # Uses the Gemfile's overrides for a lockfile's requirements, since the ones recorded in the lockfile may
+      # be about to change
+      #
+      # @param lockfile_name [Pathname]
+      # @param overrides [Array<Bundler::Override>]
+      # @return [void]
+      def record_overrides(lockfile_name, overrides)
+        @overrides[lockfile_name] = overrides
+        @reverse_dependencies.delete(lockfile_name)
+        @reverse_requirements.delete(lockfile_name)
+        @dependent_requirements.delete(lockfile_name)
       end
 
       # @param lockfile_name [Pathname]
@@ -200,15 +214,20 @@ module Bundler
 
         lockfile = parser(lockfile_name)
 
+        # lockfiles record the requirements from before the Gemfile's overrides are applied
+        overrides = @overrides.fetch(lockfile_name) { Array(lockfile.overrides) }
+
         lockfile.dependencies.each_value do |dep|
-          reverse_requirements[dep.name].requirements.concat(dep.requirement.requirements)
-          dependent_requirements[dep.name] << [nil, dep.requirement, nil]
+          requirement = Multilock.overridden_requirement(overrides, dep.name, dep.requirement)
+          reverse_requirements[dep.name].requirements.concat(requirement.requirements)
+          dependent_requirements[dep.name] << [nil, requirement, nil]
         end
         lockfile.specs.each do |spec|
-          spec.dependencies.each do |dep|
-            reverse_requirements[dep.name].requirements.concat(dep.requirement.requirements)
+          Override.rewrite_dependencies(overrides, spec.name, spec.dependencies).each do |dep|
+            requirement = Multilock.overridden_requirement(overrides, dep.name, dep.requirement)
+            reverse_requirements[dep.name].requirements.concat(requirement.requirements)
             reverse_dependencies[dep.name] << spec.name
-            dependent_requirements[dep.name] << [spec.name, dep.requirement, spec]
+            dependent_requirements[dep.name] << [spec.name, requirement, spec]
           end
         end
 
